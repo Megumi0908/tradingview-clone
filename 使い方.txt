@@ -7,6 +7,13 @@
 ・または「index.html」をダブルクリックして普通のブラウザで開いてもOK
 ・インターネット接続が必要です(データはTradingView公式からリアルタイム配信)
 
+【公開URL(スマホ・他のPCからもアクセス可)】
+・https://megumi0908.github.io/tradingview-clone/
+・GitHub Pagesで無料公開中(GitHubアカウント: Megumi0908)
+・index.htmlを変更したら、このフォルダで git add → commit → push すると
+  1〜2分で公開ページにも反映されます(Claudeに「公開サイトを更新して」と
+  頼めばOK)
+
 【自動起動】
 ・PC起動(サインイン)時に自動でアプリが開くよう設定済みです
 ・やめたい場合: Win+R →「shell:startup」と入力してEnter →
