@@ -1,0 +1,377 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TradingView クローン</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+    background: #131722;
+    color: #d1d4dc;
+    display: flex;
+    flex-direction: column;
+  }
+  /* ヘッダー */
+  header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 12px;
+    background: #1e222d;
+    border-bottom: 1px solid #2a2e39;
+    flex-shrink: 0;
+  }
+  .logo {
+    font-weight: 700;
+    font-size: 15px;
+    color: #2962ff;
+    margin-right: 16px;
+    white-space: nowrap;
+  }
+  nav { display: flex; gap: 2px; flex-wrap: wrap; }
+  nav button, .layout-btns button {
+    background: transparent;
+    border: none;
+    color: #d1d4dc;
+    padding: 7px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  nav button:hover, .layout-btns button:hover { background: #2a2e39; }
+  nav button.active, .layout-btns button.active { background: #2962ff; color: #fff; }
+  /* チャート分割ボタン */
+  .layout-btns {
+    display: flex;
+    gap: 2px;
+    margin-left: auto;
+    border: 1px solid #2a2e39;
+    border-radius: 8px;
+    padding: 2px;
+  }
+  .layout-btns button { padding: 5px 10px; font-size: 12px; }
+  .layout-btns.hidden { display: none; }
+  /* ティッカーテープ */
+  #tickertape { height: 46px; flex-shrink: 0; border-bottom: 1px solid #2a2e39; }
+  /* メイン */
+  main { flex: 1; position: relative; min-height: 0; }
+  .view { position: absolute; inset: 0; display: none; }
+  .view.active { display: block; }
+  .view .widget-box { height: 100%; width: 100%; }
+  .tradingview-widget-container { height: 100%; width: 100%; }
+  /* マルチチャートグリッド */
+  #chart-grid { height: 100%; width: 100%; display: grid; gap: 2px; background: #2a2e39; }
+  #chart-grid.layout-1 { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+  #chart-grid.layout-2 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
+  #chart-grid.layout-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+  #chart-grid > div { background: #131722; min-height: 0; min-width: 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">📈 TVクローン</div>
+  <nav>
+    <button data-view="chart" class="active">チャート</button>
+    <button data-view="screener">スクリーナー</button>
+    <button data-view="heatmap">株式ヒートマップ</button>
+    <button data-view="fxheatmap">為替ヒートマップ</button>
+    <button data-view="crypto">仮想通貨</button>
+    <button data-view="calendar">経済指標カレンダー</button>
+    <button data-view="news">ニュース</button>
+    <button data-view="overview">マーケット概況</button>
+  </nav>
+  <div class="layout-btns" id="layout-btns" title="チャート分割表示">
+    <button data-layout="1" class="active">1画面</button>
+    <button data-layout="2">2分割</button>
+    <button data-layout="4">4分割</button>
+  </div>
+</header>
+
+<div id="tickertape"></div>
+
+<main>
+  <div class="view active" id="view-chart"><div id="chart-grid" class="layout-1"></div></div>
+  <div class="view" id="view-screener"><div class="widget-box" id="tv-screener"></div></div>
+  <div class="view" id="view-heatmap"><div class="widget-box" id="tv-heatmap"></div></div>
+  <div class="view" id="view-fxheatmap"><div class="widget-box" id="tv-fxheatmap"></div></div>
+  <div class="view" id="view-crypto"><div class="widget-box" id="tv-crypto"></div></div>
+  <div class="view" id="view-calendar"><div class="widget-box" id="tv-calendar"></div></div>
+  <div class="view" id="view-news"><div class="widget-box" id="tv-news"></div></div>
+  <div class="view" id="view-overview"><div class="widget-box" id="tv-overview"></div></div>
+</main>
+
+<script src="https://s3.tradingview.com/tv.js"></script>
+<script>
+// ===== 設定の記憶(前回のタブ・レイアウトを復元) =====
+const saved = {
+  tab: localStorage.getItem('tvclone-tab') || 'chart',
+  layout: localStorage.getItem('tvclone-layout') || '1'
+};
+
+const WATCHLIST = [
+  'FX:USDJPY', 'FX:EURJPY', 'FX:GBPJPY', 'FX:EURUSD', 'FX:GBPUSD',
+  'OANDA:JP225USD', 'TSE:1306', 'FOREXCOM:SPXUSD', 'FOREXCOM:NSXUSD',
+  'TVC:GOLD', 'TVC:USOIL', 'BITSTAMP:BTCUSD', 'BITSTAMP:ETHUSD',
+  'TSE:7203', 'TSE:6758', 'TSE:9984', 'TSE:8306'
+];
+
+// 分割時に各画面へ表示する初期シンボル
+const PANE_SYMBOLS = ['FX:USDJPY', 'FX:EURJPY', 'OANDA:JP225USD', 'BITSTAMP:BTCUSD'];
+
+const loaded = {};
+
+// ===== タブ切り替え =====
+document.querySelectorAll('nav button').forEach(btn => {
+  btn.addEventListener('click', () => activateTab(btn.dataset.view));
+});
+
+function activateTab(view) {
+  document.querySelectorAll('nav button').forEach(b =>
+    b.classList.toggle('active', b.dataset.view === view));
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.getElementById('view-' + view).classList.add('active');
+  document.getElementById('layout-btns').classList.toggle('hidden', view !== 'chart');
+  localStorage.setItem('tvclone-tab', view);
+  loadWidget(view);
+}
+
+// ===== チャート分割切り替え =====
+document.querySelectorAll('.layout-btns button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.layout-btns button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    localStorage.setItem('tvclone-layout', btn.dataset.layout);
+    renderCharts(parseInt(btn.dataset.layout, 10));
+  });
+});
+
+function renderCharts(n) {
+  const grid = document.getElementById('chart-grid');
+  grid.innerHTML = '';
+  grid.className = 'layout-' + n;
+  for (let i = 0; i < n; i++) {
+    const pane = document.createElement('div');
+    pane.id = 'chart-pane-' + i;
+    grid.appendChild(pane);
+  }
+  for (let i = 0; i < n; i++) {
+    new TradingView.widget({
+      container_id: 'chart-pane-' + i,
+      autosize: true,
+      symbol: PANE_SYMBOLS[i],
+      interval: 'D',
+      timezone: 'Asia/Tokyo',
+      theme: 'dark',
+      style: '1',
+      locale: 'ja',
+      toolbar_bg: '#1e222d',
+      enable_publishing: false,
+      withdateranges: n === 1,
+      hide_side_toolbar: n > 1,
+      allow_symbol_change: true,
+      save_image: true,
+      // サイドパネル(ウォッチリスト等)は1画面表示のときだけ
+      details: n === 1,
+      hotlist: n === 1,
+      calendar: n === 1,
+      show_popup_button: true,
+      popup_width: '1200',
+      popup_height: '750',
+      watchlist: n === 1 ? WATCHLIST : undefined,
+      studies: []
+    });
+  }
+}
+
+// ===== 埋め込みウィジェット共通ローダー =====
+function embed(containerId, widgetName, config) {
+  const container = document.getElementById(containerId);
+  const wrap = document.createElement('div');
+  wrap.className = 'tradingview-widget-container';
+  const inner = document.createElement('div');
+  inner.className = 'tradingview-widget-container__widget';
+  inner.style.height = '100%';
+  wrap.appendChild(inner);
+  const script = document.createElement('script');
+  script.type = 'text/javascript';
+  script.async = true;
+  script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-' + widgetName + '.js';
+  script.innerHTML = JSON.stringify(config);
+  wrap.appendChild(script);
+  container.appendChild(wrap);
+}
+
+function loadWidget(view) {
+  if (loaded[view]) return;
+  loaded[view] = true;
+
+  switch (view) {
+    case 'chart':
+      renderCharts(parseInt(saved.layout, 10));
+      break;
+
+    case 'screener':
+      embed('tv-screener', 'screener', {
+        width: '100%', height: '100%',
+        defaultColumn: 'overview',
+        defaultScreen: 'general',
+        market: 'japan',
+        showToolbar: true,
+        colorTheme: 'dark',
+        locale: 'ja'
+      });
+      break;
+
+    case 'heatmap':
+      embed('tv-heatmap', 'stock-heatmap', {
+        exchanges: [],
+        dataSource: 'NIKKEI225',
+        grouping: 'sector',
+        blockSize: 'market_cap_basic',
+        blockColor: 'change',
+        locale: 'ja',
+        colorTheme: 'dark',
+        hasTopBar: true,
+        isDataSetEnabled: true,
+        isZoomEnabled: true,
+        hasSymbolTooltip: true,
+        width: '100%', height: '100%'
+      });
+      break;
+
+    case 'fxheatmap':
+      embed('tv-fxheatmap', 'forex-heat-map', {
+        width: '100%', height: '100%',
+        currencies: ['JPY', 'USD', 'EUR', 'GBP', 'AUD', 'NZD', 'CAD', 'CHF', 'CNY'],
+        isTransparent: false,
+        colorTheme: 'dark',
+        locale: 'ja'
+      });
+      break;
+
+    case 'crypto':
+      embed('tv-crypto', 'crypto-coins-heatmap', {
+        dataSource: 'Crypto',
+        blockSize: 'market_cap_calc',
+        blockColor: '24h_close_change|5',
+        locale: 'ja',
+        colorTheme: 'dark',
+        hasTopBar: true,
+        isDataSetEnabled: true,
+        isZoomEnabled: true,
+        hasSymbolTooltip: true,
+        width: '100%', height: '100%'
+      });
+      break;
+
+    case 'calendar':
+      embed('tv-calendar', 'events', {
+        colorTheme: 'dark',
+        isTransparent: false,
+        locale: 'ja',
+        countryFilter: 'jp,us,eu,gb,au,nz,ca,ch,cn',
+        importanceFilter: '0,1',
+        width: '100%', height: '100%'
+      });
+      break;
+
+    case 'news':
+      embed('tv-news', 'timeline', {
+        feedMode: 'all_symbols',
+        colorTheme: 'dark',
+        isTransparent: false,
+        displayMode: 'regular',
+        locale: 'ja',
+        width: '100%', height: '100%'
+      });
+      break;
+
+    case 'overview':
+      embed('tv-overview', 'market-overview', {
+        colorTheme: 'dark',
+        dateRange: '12M',
+        showChart: true,
+        locale: 'ja',
+        isTransparent: false,
+        showSymbolLogo: true,
+        showFloatingTooltip: true,
+        width: '100%', height: '100%',
+        tabs: [
+          {
+            title: '指数',
+            symbols: [
+              { s: 'OANDA:JP225USD', d: '日経225 CFD' },
+              { s: 'TSE:1306', d: 'TOPIX連動ETF' },
+              { s: 'FOREXCOM:SPXUSD', d: 'S&P 500' },
+              { s: 'FOREXCOM:NSXUSD', d: 'NASDAQ 100' },
+              { s: 'FOREXCOM:DJI', d: 'NYダウ' },
+              { s: 'INDEX:DEU40', d: 'DAX' }
+            ]
+          },
+          {
+            title: '為替',
+            symbols: [
+              { s: 'FX:USDJPY', d: 'ドル円' },
+              { s: 'FX:EURJPY', d: 'ユーロ円' },
+              { s: 'FX:GBPJPY', d: 'ポンド円' },
+              { s: 'FX:EURUSD', d: 'ユーロドル' },
+              { s: 'FX:GBPUSD', d: 'ポンドドル' },
+              { s: 'FX:AUDJPY', d: '豪ドル円' }
+            ]
+          },
+          {
+            title: '商品',
+            symbols: [
+              { s: 'TVC:GOLD', d: '金' },
+              { s: 'TVC:SILVER', d: '銀' },
+              { s: 'TVC:USOIL', d: 'WTI原油' },
+              { s: 'TVC:UKOIL', d: 'ブレント原油' }
+            ]
+          },
+          {
+            title: '仮想通貨',
+            symbols: [
+              { s: 'BITSTAMP:BTCUSD', d: 'ビットコイン' },
+              { s: 'BITSTAMP:ETHUSD', d: 'イーサリアム' },
+              { s: 'BINANCE:XRPUSDT', d: 'リップル' },
+              { s: 'BINANCE:SOLUSDT', d: 'ソラナ' }
+            ]
+          }
+        ]
+      });
+      break;
+  }
+}
+
+// ティッカーテープ(上部の流れる価格表示)
+embed('tickertape', 'ticker-tape', {
+  symbols: [
+    { proName: 'FX:USDJPY', title: 'ドル円' },
+    { proName: 'FX:EURJPY', title: 'ユーロ円' },
+    { proName: 'OANDA:JP225USD', title: '日経225' },
+    { proName: 'FOREXCOM:SPXUSD', title: 'S&P 500' },
+    { proName: 'FOREXCOM:NSXUSD', title: 'NASDAQ 100' },
+    { proName: 'TVC:GOLD', title: '金' },
+    { proName: 'TVC:USOIL', title: 'WTI原油' },
+    { proName: 'BITSTAMP:BTCUSD', title: 'BTC/USD' }
+  ],
+  showSymbolLogo: true,
+  colorTheme: 'dark',
+  isTransparent: false,
+  displayMode: 'adaptive',
+  locale: 'ja'
+});
+
+// 前回の状態を復元して起動
+document.querySelectorAll('.layout-btns button').forEach(b =>
+  b.classList.toggle('active', b.dataset.layout === saved.layout));
+activateTab(saved.tab);
+</script>
+
+</body>
+</html>
